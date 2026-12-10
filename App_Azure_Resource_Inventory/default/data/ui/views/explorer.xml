@@ -1,0 +1,212 @@
+<form version="1.1" theme="light">
+  <label>Explorer</label>
+  <description>Expand tenant, subscription, resource group, resource and child. Subscriptions appear under a tenant only with a curated ownership mapping; all others are listed under Tenant unknown.</description>
+  <fieldset submitButton="false" autoRun="true">
+    <input type="text" token="q_text" searchWhenChanged="true">
+      <label>Name or ID contains</label>
+      <default></default>
+    </input>
+    <input type="dropdown" token="q_role" searchWhenChanged="true">
+      <label>Evidence role</label>
+      <choice value="*">Any</choice>
+      <choice value="emitter">emitter</choice>
+      <choice value="activity_target">activity_target</choice>
+      <choice value="directory">directory</choice>
+      <choice value="referenced">referenced</choice>
+      <choice value="candidate">candidate</choice>
+      <choice value="inferred">inferred</choice>
+      <default>*</default>
+    </input>
+    <input type="dropdown" token="q_provider" searchWhenChanged="true">
+      <label>Provider</label>
+      <choice value="*">Any</choice>
+      <fieldForLabel>provider</fieldForLabel>
+      <fieldForValue>provider</fieldForValue>
+      <search>
+        <query>| inputlookup azure_entities_lookup where kind="resource" | stats count BY provider | sort 0 provider</query>
+      </search>
+      <default>*</default>
+    </input>
+    <input type="dropdown" token="q_type" searchWhenChanged="true">
+      <label>Type</label>
+      <choice value="*">Any</choice>
+      <fieldForLabel>type_l</fieldForLabel>
+      <fieldForValue>type_l</fieldForValue>
+      <search>
+        <query>| inputlookup azure_entities_lookup where kind="resource" | search provider=$q_provider|s$ | stats count BY type_l | sort 0 type_l</query>
+      </search>
+      <default>*</default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Tenants</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where kind="tenant"
+| eval tenant_id=replace(canonical_id, "^/tenants/", "")
+| append [| inputlookup azure_config_lookup where config_type="tenant_map" | stats count BY tenant_id]
+| append [| makeresults | eval tenant_id="unknown", display_name="Tenant unknown"]
+| stats first(display_name) AS display_name first(primary_role) AS role max(last_event) AS last_event BY tenant_id
+| lookup azure_config_lookup tenant_id OUTPUT subscription_id AS mapped
+| eval mapped_subscriptions=if(tenant_id="unknown", "-", coalesce(mvcount(mapped), 0)), last_event=if(isnull(last_event), "-", strftime(last_event, "%Y-%m-%d %H:%M"))
+| table tenant_id display_name role mapped_subscriptions last_event</query>
+        </search>
+        <option name="count">10</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="tok_tenant">$row.tenant_id$</set>
+          <unset token="tok_sub"></unset>
+          <unset token="tok_rg"></unset>
+          <unset token="tok_res"></unset>
+        </drilldown>
+      </table>
+    </panel>
+    <panel depends="$tok_tenant$">
+      <title>Subscriptions in tenant $tok_tenant$</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where kind="subscription"
+| eval subscription_id=replace(canonical_id, "^/subscriptions/", "")
+| lookup azure_config_lookup subscription_id OUTPUT tenant_id
+| eval tenant_id=coalesce(tenant_id, "unknown")
+| where tenant_id=$tok_tenant|s$
+| table _key subscription_id display_name primary_role first_event last_event
+| eval first_event=strftime(first_event, "%Y-%m-%d %H:%M"), last_event=strftime(last_event, "%Y-%m-%d %H:%M")
+| rename _key AS entity_key</query>
+        </search>
+        <fields>subscription_id, display_name, primary_role, first_event, last_event</fields>
+        <option name="count">10</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="tok_sub">$row.entity_key$</set>
+          <set token="tok_sub_label">$row.subscription_id$</set>
+          <unset token="tok_rg"></unset>
+          <unset token="tok_res"></unset>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$tok_sub$">
+    <panel>
+      <title>Resource groups in subscription $tok_sub_label$</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where parent_key=$tok_sub|s$
+| eval children_kind=kind
+| table _key kind display_name type primary_role first_event last_event
+| eval first_event=strftime(first_event, "%Y-%m-%d %H:%M"), last_event=strftime(last_event, "%Y-%m-%d %H:%M")
+| rename _key AS entity_key
+| sort 0 kind display_name</query>
+        </search>
+        <fields>kind, display_name, type, primary_role, first_event, last_event</fields>
+        <option name="count">15</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="tok_rg">$row.entity_key$</set>
+          <set token="tok_rg_label">$row.display_name$</set>
+          <unset token="tok_res"></unset>
+        </drilldown>
+      </table>
+    </panel>
+    <panel depends="$tok_rg$">
+      <title>Resources in $tok_rg_label$</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where parent_key=$tok_rg|s$
+| search provider=$q_provider|s$ type_l=$q_type|s$ evidence_roles=$q_role|s$
+| table _key display_name type primary_role direct location first_event last_event canonical_id
+| eval first_event=strftime(first_event, "%Y-%m-%d %H:%M"), last_event=strftime(last_event, "%Y-%m-%d %H:%M")
+| rename _key AS entity_key
+| sort 0 type display_name</query>
+        </search>
+        <fields>display_name, type, primary_role, direct, location, first_event, last_event</fields>
+        <option name="count">15</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="tok_res">$row.entity_key$</set>
+          <set token="tok_res_label">$row.display_name$</set>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$tok_res$">
+    <panel>
+      <title>Child and extension resources of $tok_res_label$</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where parent_key=$tok_res|s$
+| table _key display_name type parent_predicate primary_role last_event
+| eval last_event=strftime(last_event, "%Y-%m-%d %H:%M")
+| rename _key AS entity_key</query>
+        </search>
+        <fields>display_name, type, parent_predicate, primary_role, last_event</fields>
+        <option name="count">15</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="tok_res">$row.entity_key$</set>
+          <set token="tok_res_label">$row.display_name$</set>
+        </drilldown>
+      </table>
+      <table>
+        <title>Selected resource (click to open detail)</title>
+        <search>
+          <query>| inputlookup azure_entities_lookup where _key=$tok_res|s$
+| table _key display_name type canonical_id
+| rename _key AS entity_key</query>
+        </search>
+        <fields>display_name, type, canonical_id</fields>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">resource_detail?form.ek=$row.entity_key|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Standalone scopes: management groups and subscriptions without resource groups</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where kind="management_group"
+| append [| inputlookup azure_entities_lookup where kind="subscription" | eval sk=_key | lookup azure_entities_lookup parent_key AS sk OUTPUT _key AS child | where isnull(child)]
+| table _key kind display_name canonical_id primary_role last_event
+| eval last_event=strftime(last_event, "%Y-%m-%d %H:%M")
+| rename _key AS entity_key</query>
+        </search>
+        <fields>kind, display_name, canonical_id, primary_role, last_event</fields>
+        <option name="count">10</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">resource_detail?form.ek=$row.entity_key|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Search results (all kinds, filtered)</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup
+| eval azinv_q=lower($q_text|s$)
+| where azinv_q="" OR like(canonical_id, "%" . azinv_q . "%") OR like(lower(display_name), "%" . azinv_q . "%")
+| eval provider=coalesce(provider, "-"), type_l=coalesce(type_l, "-")
+| search provider=$q_provider|s$ type_l=$q_type|s$ evidence_roles=$q_role|s$
+| table _key kind display_name type primary_role subscription_id resource_group original_id last_event
+| eval last_event=strftime(last_event, "%Y-%m-%d %H:%M")
+| `azinv_csv_safe(display_name)`
+| `azinv_csv_safe(original_id)`
+| rename _key AS entity_key
+| sort 0 kind original_id</query>
+        </search>
+        <fields>kind, display_name, type, primary_role, subscription_id, resource_group, original_id, last_event</fields>
+        <option name="count">20</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">resource_detail?form.ek=$row.entity_key|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+</form>

@@ -1,0 +1,61 @@
+#
+# Azure Resource Inventory - object permissions.
+# KV Store collections and their lookups are restricted to the app's roles:
+# a dashboard filter alone is not an access control.
+#
+
+[]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ admin, sc_admin ]
+export = none
+
+[app]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ admin, sc_admin ]
+
+# Inventory collections: read for app roles, write for collector and admins.
+[collections]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_collector, azinv_admin, admin, sc_admin ]
+
+[transforms]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_collector, azinv_admin, admin, sc_admin ]
+
+# Operators may queue repair and retry requests.
+[collections/azure_runs]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_operator, azinv_collector, azinv_admin, admin, sc_admin ]
+
+[transforms/azure_runs_lookup]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_operator, azinv_collector, azinv_admin, admin, sc_admin ]
+
+# Configuration and baseline: only administrators write (audit records are
+# written by the same validated admin macros).
+[collections/azure_config]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_admin, admin, sc_admin ]
+
+[transforms/azure_config_lookup]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_admin, admin, sc_admin ]
+
+[collections/azure_baseline]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_admin, admin, sc_admin ]
+
+[transforms/azure_baseline_lookup]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_admin, admin, sc_admin ]
+
+[lookups]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ azinv_admin, admin, sc_admin ]
+
+[macros]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ admin, sc_admin ]
+
+[savedsearches]
+access = read : [ azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ admin, sc_admin ]
+
+[views]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ admin, sc_admin ]
+
+[views/health]
+access = read : [ azinv_operator, azinv_admin, admin, sc_admin ], write : [ admin, sc_admin ]
+
+[views/configuration]
+access = read : [ azinv_admin, admin, sc_admin ], write : [ admin, sc_admin ]
+
+[nav]
+access = read : [ azinv_reader, azinv_operator, azinv_admin, azinv_collector, admin, sc_admin ], write : [ admin, sc_admin ]

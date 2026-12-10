@@ -1,0 +1,113 @@
+<form version="1.1" theme="light">
+  <label>Configuration</label>
+  <description>Administrators only. Changes open a validated search in Search for you to review and run: the macros reject anything other than plain index, sourcetype, identifier and number values, and every change is recorded in the configuration history below.</description>
+  <fieldset submitButton="true" autoRun="false">
+    <input type="text" token="f_id">
+      <label>Feed id</label>
+      <default>eventhub_prod</default>
+    </input>
+    <input type="text" token="f_index">
+      <label>Index</label>
+      <default></default>
+    </input>
+    <input type="text" token="f_st">
+      <label>Sourcetype (* for all)</label>
+      <default>*</default>
+    </input>
+    <input type="text" token="f_boundary">
+      <label>Inventory boundary</label>
+      <default>default</default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Feeds</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_config_lookup where config_type="feed"
+| eval approved_at=strftime(approved_at, "%Y-%m-%d %H:%M")
+| table feed_id feed_index feed_sourcetype boundary enabled validation approved_by approved_at</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Settings</title>
+      <table>
+        <search>
+          <query>| makeresults
+| `azinv_settings`
+| eval collection_enabled=azinv_s_enabled, ingest_delay_seconds=azinv_s_delay, incremental_max_units=azinv_s_inc_units, backfill_units_per_run=azinv_s_bf_units, backfill_days=azinv_s_bf_days, late_tolerance_seconds=azinv_s_late, future_tolerance_seconds=azinv_s_future, observation_retention_days=azinv_s_obs_days, reporting_horizon_days=azinv_s_horizon_days, default_stale_seconds=azinv_s_stale, config_version=azinv_s_cfg_version
+| table collection_enabled ingest_delay_seconds incremental_max_units backfill_units_per_run backfill_days late_tolerance_seconds future_tolerance_seconds observation_retention_days reporting_horizon_days default_stale_seconds config_version
+| transpose column_name=setting
+| rename "row 1" AS value</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Preview extraction for index $f_index$ (last 15 minutes, 20 envelopes, your permissions)</title>
+      <table depends="$f_index$">
+        <search>
+          <query>search index=$f_index|s$ earliest=-15m latest=now
+| head 20
+| `azinv_envelope_prepare`
+| `azinv_envelope_expand`
+| `azinv_parse_records`
+| stats count AS records BY sourcetype azinv_env_status azinv_outcome azinv_reason azinv_family azinv_role azinv_arm_path azinv_category
+| rename azinv_* AS *</query>
+        </search>
+        <option name="count">20</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Changes to review and run in Search</title>
+      <table>
+        <search>
+          <query>| makeresults count=9
+| streamstats count AS n
+| eval f_id=$f_id|s$, f_index=$f_index|s$, f_st=$f_st|s$, f_b=$f_boundary|s$
+| eval action=case(n=1, "1. Add or update feed " . f_id, n=2, "2. Approve and enable feed " . f_id, n=3, "3. Disable feed " . f_id, n=4, "4. Import the baseline lookup", n=5, "5. Enable collection (then enable the scheduled searches)", n=6, "6. Disable collection", n=7, "Map a subscription to its tenant (edit GUIDs)", n=8, "Request a repair of an epoch interval (edit times)", n=9, "Promote rebuild (shadow) generations"), q=case(n=1, "| `azinv_cfg_add_feed(\"" . f_id . "\", \"" . f_index . "\", \"" . f_st . "\", \"" . f_b . "\")`", n=2, "| `azinv_cfg_set_feed_enabled(\"" . f_id . "\", \"1\")`", n=3, "| `azinv_cfg_set_feed_enabled(\"" . f_id . "\", \"0\")`", n=4, "| `azinv_cfg_import_baseline`", n=5, "| `azinv_cfg_set(\"collection_enabled\", 1)`", n=6, "| `azinv_cfg_set(\"collection_enabled\", 0)`", n=7, "| `azinv_cfg_map_subscription(\"00000000-0000-0000-0000-000000000000\", \"00000000-0000-0000-0000-000000000000\")`", n=8, "| `azinv_cfg_request_repair(1700000000, 1700003600, \"replace\")`", n=9, "| `azinv_cfg_promote_shadow`")
+| table action q</query>
+        </search>
+        <option name="count">10</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">search?q=$row.q|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Configuration history</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_config_lookup where config_type="change"
+| eval changed_at_utc=strftime(changed_at, "%Y-%m-%d %H:%M:%S")
+| sort 0 - changed_at
+| table changed_at_utc changed_by detail rows search_id</query>
+        </search>
+        <option name="count">15</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Baseline loaded</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_baseline_lookup
+| eval expected=if(applicability="expected", 1, 0), optional=if(applicability="optional", 1, 0), excluded=if(applicability="not_applicable", 1, 0)
+| stats count AS rows dc(resource_type_l) AS types sum(expected) AS expected sum(optional) AS optional sum(excluded) AS excluded max(imported_at) AS imported_at BY baseline_version
+| eval imported_at=strftime(imported_at, "%Y-%m-%d %H:%M")</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</form>

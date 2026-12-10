@@ -1,0 +1,15 @@
+baseline_version,resource_type,sku,category,category_aliases,applicability,expected_cadence_seconds,stale_threshold_seconds,source_reference
+2026.12-template,Microsoft.KeyVault/vaults,,AuditEvent,,expected,3600,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.KeyVault/vaults,,AzurePolicyEvaluationDetails,,optional,,,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Sql/servers/databases,,SQLSecurityAuditEvents,,expected,3600,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Sql/servers/databases,,Errors,,optional,,,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Sql/servers,,AllMetrics,,not_applicable,,,Server level metrics are not exported
+2026.12-template,Microsoft.Storage/storageAccounts/blobServices,,StorageRead,,expected,3600,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Storage/storageAccounts/blobServices,,StorageWrite,,expected,3600,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Storage/storageAccounts/blobServices,,StorageDelete,,optional,,604800,Low frequency category
+2026.12-template,Microsoft.Network/networkSecurityGroups,,NetworkSecurityGroupEvent,,expected,3600,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Network/azureFirewalls,,AZFWNetworkRule,,expected,900,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Network/applicationGateways,Standard_v2,ApplicationGatewayAccessLog,,expected,900,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.ContainerService/managedClusters,,kube-audit,,expected,900,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Web/sites,,AppServiceHTTPLogs,,expected,3600,86400,Review against the Microsoft supported resource log categories list
+2026.12-template,Microsoft.Compute/virtualMachines,,AllMetrics,,optional,,,Virtual machines emit no resource log categories

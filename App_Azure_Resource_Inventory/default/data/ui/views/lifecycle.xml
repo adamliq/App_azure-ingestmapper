@@ -1,0 +1,65 @@
+<form version="1.1" theme="light">
+  <label>Lifecycle</label>
+  <description>Successful and failed management operations from Activity Logs, ordered by event time. A failed delete never removes an asset. A successful delete creates a tombstone; later evidence is flagged for review rather than silently reviving the asset.</description>
+  <fieldset submitButton="false" autoRun="true">
+    <input type="dropdown" token="lstate" searchWhenChanged="true">
+      <label>Lifecycle state</label>
+      <choice value="*">Any</choice>
+      <choice value="written">written</choice>
+      <choice value="observed">observed</choice>
+      <choice value="deleted">deleted</choice>
+      <choice value="reappeared_after_delete">reappeared_after_delete</choice>
+      <default>*</default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Lifecycle state</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_history_lookup where record_type="state"
+| search lifecycle_state=$lstate|s$
+| eval first_observed=strftime(first_observed, "%Y-%m-%d %H:%M"), created_at=strftime(created_at, "%Y-%m-%d %H:%M"), deleted_at=strftime(deleted_at, "%Y-%m-%d %H:%M"), reappeared_at=strftime(reappeared_at, "%Y-%m-%d %H:%M")
+| table target_key target_id lifecycle_state first_observed created_at deleted_at failed_deletes reappeared_at review
+| sort 0 - review target_id</query>
+        </search>
+        <fields>target_id, lifecycle_state, first_observed, created_at, deleted_at, failed_deletes, reappeared_at, review</fields>
+        <option name="count">20</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">resource_detail?form.ek=$row.target_key|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Successful operations</title>
+      <table>
+        <search>
+          <query>| `azinv_active_history`
+| where status="succeeded"
+| eval time=strftime(event_time, "%Y-%m-%d %H:%M:%S")
+| sort 0 - event_time
+| table time target_id operation correlation_id</query>
+        </search>
+        <option name="count">15</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Failed and other operations</title>
+      <table>
+        <search>
+          <query>| `azinv_active_history`
+| where status!="succeeded"
+| eval time=strftime(event_time, "%Y-%m-%d %H:%M:%S")
+| sort 0 - event_time
+| table time target_id operation status correlation_id</query>
+        </search>
+        <option name="count">15</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</form>

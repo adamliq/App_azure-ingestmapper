@@ -1,0 +1,152 @@
+<form version="1.1" theme="light">
+  <label>Resource detail</label>
+  <description>Evidence for one entity: parent chain, observed categories and operations, direct counts, ingestion paths and supporting-event searches that run with your own permissions.</description>
+  <fieldset submitButton="false" autoRun="true">
+    <input type="text" token="id_text" searchWhenChanged="true">
+      <label>Find by full or partial ID</label>
+      <default></default>
+    </input>
+    <input type="dropdown" token="ek" searchWhenChanged="true">
+      <label>Entity</label>
+      <fieldForLabel>label</fieldForLabel>
+      <fieldForValue>_key</fieldForValue>
+      <search>
+        <query>| inputlookup azure_entities_lookup
+| eval azinv_q=lower($id_text|s$)
+| where azinv_q!="" AND like(canonical_id, "%" . azinv_q . "%")
+| head 200
+| eval label=kind . ": " . original_id
+| table _key label</query>
+      </search>
+    </input>
+  </fieldset>
+  <row depends="$ek$">
+    <panel>
+      <title>Identity</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where _key=$ek|s$
+| eval first_event=strftime(first_event, "%Y-%m-%d %H:%M:%S"), last_event=strftime(last_event, "%Y-%m-%d %H:%M:%S"), last_ingest=strftime(last_ingest, "%Y-%m-%d %H:%M:%S"), evidence_roles=mvjoin(evidence_roles, ", ")
+| lookup azure_config_lookup entity_key AS _key OUTPUT label_name label_value
+| eval curated_labels=if(isnull(label_name), "-", mvjoin(mvzip(label_name, label_value, "="), ", "))
+| rename _key AS entity_key
+| table original_id canonical_id kind type display_name primary_role evidence_roles direct location first_event last_event last_ingest id_spellings curated_labels entity_key
+| transpose column_name=attribute
+| rename "row 1" AS value</query>
+        </search>
+        <option name="count">20</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Parent chain</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where _key=$ek|s$
+| eval azinv_segs=split(substr(canonical_id, 2), "/"), azinv_i=mvrange(1, mvcount(azinv_segs) + 1)
+| eval azinv_pref=mvmap(azinv_i, "/" . mvjoin(mvindex(azinv_segs, 0, azinv_i - 1), "/"))
+| fields azinv_pref boundary
+| mvexpand azinv_pref
+| lookup azure_entities_lookup canonical_id AS azinv_pref OUTPUT _key kind display_name type primary_role parent_predicate
+| where isnotnull(kind)
+| eval depth=mvcount(split(azinv_pref, "/"))
+| sort 0 depth
+| table kind display_name type primary_role parent_predicate azinv_pref
+| rename azinv_pref AS canonical_id</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row depends="$ek$">
+    <panel>
+      <title>Direct evidence by role, category and operation (active generations)</title>
+      <table>
+        <search>
+          <query>| `azinv_active_observations`
+| where target_key=$ek|s$
+| stats sum(records) AS direct_records min(event_first) AS first_event max(event_last) AS last_event max(ingest_last) AS last_ingest sum(time_future) AS future_dated sum(time_fallbacks) AS time_fallbacks BY evidence_role family category operation_family status
+| eval first_event=strftime(first_event, "%Y-%m-%d %H:%M"), last_event=strftime(last_event, "%Y-%m-%d %H:%M"), last_ingest=strftime(last_ingest, "%Y-%m-%d %H:%M")
+| sort 0 evidence_role category</query>
+        </search>
+        <option name="count">20</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row depends="$ek$">
+    <panel>
+      <title>Where the logs landed (click a row to open supporting events with your own permissions)</title>
+      <table>
+        <search>
+          <query>| `azinv_active_observations`
+| where target_key=$ek|s$
+| stats sum(records) AS direct_records min(event_first) AS ef max(event_last) AS el min(ingest_first) AS inf max(ingest_last) AS inl first(target_id) AS target_id BY index sourcetype source evidence_role
+| eval azinv_term=replace(replace(target_id, "\\\\", "\\\\\\\\"), "\"", "\\\"")
+| eval drill_q="search index=\"" . index . "\" sourcetype=\"" . sourcetype . "\" \"" . azinv_term . "\" _index_earliest=" . (inf - 60) . " _index_latest=" . (inl + 60), drill_earliest=min(ef, inf) - 600, drill_latest=max(el, inl) + 600
+| eval first_event=strftime(ef, "%Y-%m-%d %H:%M"), last_event=strftime(el, "%Y-%m-%d %H:%M")
+| table index sourcetype source evidence_role direct_records first_event last_event drill_q drill_earliest drill_latest</query>
+        </search>
+        <fields>index, sourcetype, source, evidence_role, direct_records, first_event, last_event</fields>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">search?q=$row.drill_q|u$&amp;earliest=$row.drill_earliest|u$&amp;latest=$row.drill_latest|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$ek$">
+    <panel>
+      <title>Direct children and descendant totals</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup
+| append [| inputlookup azure_entities_lookup where _key=$ek|s$ | eval azinv_sel_prefix=canonical_id . "/" | fields azinv_sel_prefix]
+| eventstats max(azinv_sel_prefix) AS azinv_p
+| where isnull(azinv_sel_prefix) AND substr(canonical_id, 1, len(azinv_p))=azinv_p
+| eval relation=if(parent_key=$ek|s$, "direct child", "deeper descendant")
+| stats count AS entities sum(direct) AS with_direct_evidence BY relation kind</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Coverage against baseline</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_coverage_lookup where entity_key=$ek|s$
+| eval last_direct=if(isnull(last_direct), "-", strftime(last_direct, "%Y-%m-%d %H:%M"))
+| table category baseline_version state reason last_direct threshold_seconds</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row depends="$ek$">
+    <panel>
+      <title>Lifecycle</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_history_lookup where record_type="state" target_key=$ek|s$
+| eval created_at=strftime(created_at, "%Y-%m-%d %H:%M"), deleted_at=strftime(deleted_at, "%Y-%m-%d %H:%M"), reappeared_at=strftime(reappeared_at, "%Y-%m-%d %H:%M")
+| table lifecycle_state created_at deleted_at failed_deletes reappeared_at review</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Management operations</title>
+      <table>
+        <search>
+          <query>| `azinv_active_history`
+| where target_key=$ek|s$
+| eval time=strftime(event_time, "%Y-%m-%d %H:%M:%S")
+| sort 0 - event_time
+| table time operation status correlation_id</query>
+        </search>
+        <option name="count">10</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</form>

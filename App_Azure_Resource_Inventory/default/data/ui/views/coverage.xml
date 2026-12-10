@@ -1,0 +1,138 @@
+<form version="1.1" theme="light">
+  <label>Coverage and silence</label>
+  <description>Observed applicable categories divided by assessable expected categories. Unknown and not-applicable rows are shown separately and never count as missing. Absence alone never proves diagnostics are disabled; low-frequency categories can legitimately be quiet.</description>
+  <fieldset submitButton="false" autoRun="true">
+    <input type="dropdown" token="state" searchWhenChanged="true">
+      <label>State</label>
+      <choice value="*">Any</choice>
+      <choice value="observed">Observed</choice>
+      <choice value="stale">Stale</choice>
+      <choice value="never_observed">Never observed in scan</choice>
+      <choice value="unknown">Unknown</choice>
+      <choice value="not_applicable">Not applicable</choice>
+      <default>*</default>
+    </input>
+    <input type="dropdown" token="bver" searchWhenChanged="true">
+      <label>Baseline version</label>
+      <choice value="*">Any</choice>
+      <fieldForLabel>baseline_version</fieldForLabel>
+      <fieldForValue>baseline_version</fieldForValue>
+      <search>
+        <query>| inputlookup azure_baseline_lookup | stats count BY baseline_version</query>
+      </search>
+      <default>*</default>
+    </input>
+    <input type="text" token="silent_days" searchWhenChanged="true">
+      <label>Silence threshold (days)</label>
+      <default>7</default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Scan completeness (read before interpreting coverage)</title>
+      <table>
+        <search>
+          <query>| `azinv_scan_horizon`
+| eval warning=case(isnull(scan_high), "Collection has not run. Every state is Unknown.", backfill_complete=0, "Backfill is incomplete: Never observed and Stale are withheld for older windows.", failed_batches&gt;0, "Some batches failed: assessments after the first gap are Unknown.", true(), "Scan history complete for the configured horizon.")
+| eval scanned_from=strftime(scan_low, "%Y-%m-%d %H:%M"), scanned_to=strftime(scan_high, "%Y-%m-%d %H:%M")
+| table warning scanned_from scanned_to failed_batches</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Coverage summary</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_coverage_lookup
+| search baseline_version=$bver|s$
+| eval observed=if(state="observed", 1, 0), stale=if(state="stale", 1, 0), never_observed=if(state="never_observed", 1, 0), unknown=if(state="unknown", 1, 0), not_applicable=if(state="not_applicable", 1, 0)
+| stats sum(observed) AS observed sum(stale) AS stale sum(never_observed) AS never_observed sum(unknown) AS unknown sum(not_applicable) AS not_applicable
+| eval assessable=observed + stale + never_observed, coverage=if(assessable=0, "N/A", observed . "/" . assessable . " (" . round(100 * observed / assessable, 1) . "%)"), partial=if(unknown&gt;0, "Partial: " . unknown . " unknown", "Complete")
+| table coverage observed stale never_observed unknown not_applicable partial</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Per resource coverage</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_coverage_lookup
+| search baseline_version=$bver|s$
+| eval observed=if(state="observed", 1, 0), stale=if(state="stale", 1, 0), never_observed=if(state="never_observed", 1, 0), unknown=if(state="unknown", 1, 0), not_applicable=if(state="not_applicable", 1, 0)
+| eval attention=if(state!="observed" AND state!="not_applicable", category . "=" . state, null())
+| stats sum(observed) AS observed sum(stale) AS stale sum(never_observed) AS never_observed sum(unknown) AS unknown sum(not_applicable) AS excluded values(attention) AS attention BY entity_key canonical_id type
+| eval assessable=observed + stale + never_observed, coverage=if(assessable=0, "N/A", observed . "/" . assessable . " (" . round(100 * observed / assessable, 1) . "%)") . if(unknown&gt;0, " partial", "")
+| table entity_key canonical_id type coverage observed stale never_observed unknown excluded attention
+| sort 0 - never_observed - stale</query>
+        </search>
+        <fields>canonical_id, type, coverage, observed, stale, never_observed, unknown, excluded, attention</fields>
+        <option name="count">20</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">resource_detail?form.ek=$row.entity_key|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Category assessments</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_coverage_lookup
+| search state=$state|s$ baseline_version=$bver|s$
+| eval last_direct=if(isnull(last_direct), "-", strftime(last_direct, "%Y-%m-%d %H:%M")), assessed_at=strftime(assessed_at, "%Y-%m-%d %H:%M")
+| table entity_key canonical_id type category state reason last_direct threshold_seconds baseline_version assessed_at</query>
+        </search>
+        <fields>canonical_id, type, category, state, reason, last_direct, threshold_seconds, baseline_version, assessed_at</fields>
+        <option name="count">20</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">resource_detail?form.ek=$row.entity_key|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Activity Log targets with no resource diagnostics in the silence threshold</title>
+      <description>Resources that appeared as Activity Log targets in the selected time range but have no direct diagnostic records in the last N days. Read together with the scan completeness warning above.</description>
+      <input type="time" token="act">
+        <label>Activity Log time range</label>
+        <default>
+          <earliest>-30d@d</earliest>
+          <latest>now</latest>
+        </default>
+      </input>
+      <table>
+        <search>
+          <query>| `azinv_active_observations`
+| where outcome="classified" AND (evidence_role="activity_target" OR evidence_role="emitter")
+| addinfo
+| eval azinv_max=if(info_max_time="+Infinity", 9999999999, info_max_time), azinv_days=tonumber($silent_days|s$)
+| eval act_in_range=if(evidence_role="activity_target" AND event_last &gt;= info_min_time AND event_first &lt; azinv_max, records, 0), diag_recent=if(evidence_role="emitter" AND min(event_last, ingest_last + 900) &gt;= now() - coalesce(azinv_days, 7) * 86400, records, 0)
+| eval diag_last=if(evidence_role="emitter", event_last, null())
+| stats sum(act_in_range) AS activity_records sum(diag_recent) AS recent_diagnostic_records max(diag_last) AS last_diagnostic first(target_id) AS target_id BY target_key
+| where activity_records&gt;0 AND recent_diagnostic_records=0
+| lookup azure_entities_lookup _key AS target_key OUTPUT type subscription_id resource_group
+| eval last_diagnostic=if(isnull(last_diagnostic), "none in retained history", strftime(last_diagnostic, "%Y-%m-%d %H:%M"))
+| table target_key target_id type subscription_id resource_group activity_records last_diagnostic</query>
+          <earliest>$act.earliest$</earliest>
+          <latest>$act.latest$</latest>
+        </search>
+        <fields>target_id, type, subscription_id, resource_group, activity_records, last_diagnostic</fields>
+        <option name="count">20</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">resource_detail?form.ek=$row.target_key|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+</form>

@@ -1,0 +1,113 @@
+<dashboard version="1.1" theme="light">
+  <label>Overview</label>
+  <description>Observed inventory: Azure entities seen in the approved Event Hub feed indexes. Assets that never appeared in the scanned evidence remain unknown.</description>
+  <row>
+    <panel>
+      <title>Observed inventory scan horizon</title>
+      <table>
+        <search>
+          <query>| `azinv_scan_horizon`
+| eval "Scanned from (UTC)"=if(isnull(scan_low), "not started", strftime(scan_low, "%Y-%m-%d %H:%M")), "Scanned to (UTC)"=if(isnull(scan_high), "not started", strftime(scan_high, "%Y-%m-%d %H:%M")), "Backfill target (UTC)"=if(isnull(backfill_floor), "-", strftime(backfill_floor, "%Y-%m-%d")), "Backfill"=if(backfill_complete=1, "Complete", "Incomplete - absence of evidence is not conclusive"), "Last summary refresh (UTC)"=if(isnull(last_refresh), "never", strftime(last_refresh, "%Y-%m-%d %H:%M")), "Failed batches (gaps)"=failed_batches
+| table "Scanned from (UTC)" "Scanned to (UTC)" "Backfill target (UTC)" "Backfill" "Last summary refresh (UTC)" "Failed batches (gaps)"</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <single>
+        <title>Tenants</title>
+        <search>
+          <query>| inputlookup azure_entities_lookup where kind="tenant" | stats count</query>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Subscriptions</title>
+        <search>
+          <query>| inputlookup azure_entities_lookup where kind="subscription" | stats count</query>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Resource groups</title>
+        <search>
+          <query>| inputlookup azure_entities_lookup where kind="resource_group" | stats count</query>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Resources with direct evidence</title>
+        <search>
+          <query>| inputlookup azure_entities_lookup where kind="resource" | where direct=1 | stats count</query>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Resources inferred from paths only</title>
+        <search>
+          <query>| inputlookup azure_entities_lookup where kind="resource" | where direct=0 | stats count</query>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <single>
+        <title>Unresolved records (percent)</title>
+        <search>
+          <query>| `azinv_active_observations` | eval u=if(outcome="unresolved", records, 0), t=if(outcome!="envelope_failure", records, 0) | stats sum(u) AS u sum(t) AS t | eval pct=if(t&gt;0, round(100 * u / t, 2), 0) | fields pct</query>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="unit">%</option>
+      </single>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Entities by kind and strongest evidence role</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup
+| eval role=coalesce(primary_role, "inferred")
+| chart count OVER kind BY role
+| fillnull value=0</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Evidence role meanings</title>
+      <table>
+        <search>
+          <query>| makeresults count=6
+| streamstats count AS n
+| eval role=case(n=1, "emitter", n=2, "activity_target", n=3, "directory", n=4, "referenced", n=5, "candidate", n=6, "inferred"), meaning=case(n=1, "Resource emitted diagnostic logs or metrics", n=2, "Target of an Activity Log management operation", n=3, "Directory tenant observed in Entra logs", n=4, "Mentioned by Defender or Policy, not emitting", n=5, "Valid ARM path in an unrecognised schema, excluded from coverage", n=6, "Ancestor implied by a child path only")
+| table role meaning</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Records by evidence family (active generations)</title>
+      <table>
+        <search>
+          <query>| `azinv_active_observations`
+| stats sum(records) AS records sum(envelopes) AS envelopes dc(target_key) AS entities BY family outcome
+| sort 0 - records</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</dashboard>

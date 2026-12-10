@@ -1,0 +1,40 @@
+mapping_version,schema,semantic_role,precedence,field_path,notes
+2026.12.1,any,arm_candidate,1,resourceId,Resource logs and Activity Log
+2026.12.1,any,arm_candidate,2,ResourceId,Case variant
+2026.12.1,any,arm_candidate,3,_ResourceId,Log Analytics data export
+2026.12.1,any,arm_candidate,4,resourceUri,Older schemas
+2026.12.1,any,arm_candidate,5,properties.resourceId,Nested resource reference
+2026.12.1,defender,arm_candidate,6,properties.resourceDetails.id,Defender for Cloud alerts and assessments
+2026.12.1,defender,arm_candidate,7,properties.resourceDetails.Id,Case variant
+2026.12.1,defender,arm_candidate,8,AzureResourceId,Defender export
+2026.12.1,defender,arm_candidate,9,properties.assessedResourceId,Defender sub-assessments
+2026.12.1,any,arm_candidate,10,id,Only when the value is an ARM path
+2026.12.1,any,category,1,category,
+2026.12.1,any,category,2,Category,
+2026.12.1,metrics,category,3,metricName,Platform metrics map to the AllMetrics category
+2026.12.1,la_export,category,4,Type,Only with _ResourceId
+2026.12.1,any,operation,1,operationName.value,
+2026.12.1,any,operation,2,operationName,
+2026.12.1,any,operation,3,OperationName,
+2026.12.1,any,event_time,1,time,
+2026.12.1,any,event_time,2,TimeGenerated,
+2026.12.1,any,event_time,3,timeStamp,
+2026.12.1,any,event_time,4,eventTimestamp,
+2026.12.1,entra,event_time,5,createdDateTime,
+2026.12.1,any,event_time,6,properties.eventTimestamp,
+2026.12.1,defender,event_time,7,properties.timeGenerated,Defender continuous export
+2026.12.1,any,tenant,1,tenantId,Directory tenant for Entra; candidate only for subscriptions
+2026.12.1,any,tenant,2,TenantId,
+2026.12.1,any,tenant,3,properties.tenantId,
+2026.12.1,la_export,tenant,4,AADTenantId,
+2026.12.1,entra,home_tenant,1,properties.homeTenantId,Never establishes ownership
+2026.12.1,entra,resource_tenant,1,properties.resourceTenantId,Never establishes ownership
+2026.12.1,any,subscription_check,1,subscriptionId,Compared with the ARM path; conflicts are counted
+2026.12.1,any,subscription_check,2,SubscriptionId,
+2026.12.1,diagnostic,location,1,location,Used only for resource diagnostics
+2026.12.1,diagnostic,location,2,Location,
+2026.12.1,activity,result,1,resultType,
+2026.12.1,activity,result,2,resultSignature,
+2026.12.1,activity,correlation,1,correlationId,Never establishes containment
+2026.12.1,activity,event_uid,1,eventDataId,Stable logical event id when present
+2026.12.1,activity,event_uid,2,properties.eventDataId,

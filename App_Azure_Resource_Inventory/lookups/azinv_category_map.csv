@@ -1,0 +1,32 @@
+mapping_version,category_l,family,evidence_role,notes
+2026.12.1,administrative,activity,activity_target,Azure Activity Log
+2026.12.1,servicehealth,activity,activity_target,Azure Activity Log
+2026.12.1,resourcehealth,activity,activity_target,Azure Activity Log
+2026.12.1,alert,activity,activity_target,Azure Activity Log
+2026.12.1,autoscale,activity,activity_target,Azure Activity Log
+2026.12.1,recommendation,activity,activity_target,Azure Activity Log
+2026.12.1,security,activity,activity_target,Azure Activity Log (Defender entries written to the Activity Log)
+2026.12.1,policy,policy,referenced,Azure Activity Log policy category
+2026.12.1,auditlogs,entra,directory,Entra ID
+2026.12.1,signinlogs,entra,directory,Entra ID
+2026.12.1,noninteractiveusersigninlogs,entra,directory,Entra ID
+2026.12.1,serviceprincipalsigninlogs,entra,directory,Entra ID
+2026.12.1,managedidentitysigninlogs,entra,directory,Entra ID
+2026.12.1,provisioninglogs,entra,directory,Entra ID
+2026.12.1,adfssigninlogs,entra,directory,Entra ID
+2026.12.1,riskyusers,entra,directory,Entra ID Protection
+2026.12.1,userriskevents,entra,directory,Entra ID Protection
+2026.12.1,riskyserviceprincipals,entra,directory,Entra ID Protection
+2026.12.1,serviceprincipalriskevents,entra,directory,Entra ID Protection
+2026.12.1,microsoftgraphactivitylogs,entra,directory,Microsoft Graph activity
+2026.12.1,networkaccesstrafficlogs,entra,directory,Global Secure Access
+2026.12.1,enrichedoffice365auditlogs,entra,directory,Global Secure Access
+2026.12.1,b2crequestlogs,entra,directory,Entra B2C
+2026.12.1,securityalert,defender,referenced,Defender for Cloud continuous export
+2026.12.1,securityincident,defender,referenced,Defender for Cloud continuous export
+2026.12.1,securityrecommendation,defender,referenced,Defender for Cloud continuous export
+2026.12.1,securityassessment,defender,referenced,Defender for Cloud continuous export
+2026.12.1,securitysubassessment,defender,referenced,Defender for Cloud continuous export
+2026.12.1,securescores,defender,referenced,Defender for Cloud continuous export
+2026.12.1,securescorecontrols,defender,referenced,Defender for Cloud continuous export
+2026.12.1,securityregulatorycompliance,defender,referenced,Defender for Cloud continuous export

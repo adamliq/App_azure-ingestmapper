@@ -1,0 +1,96 @@
+<form version="1.1" theme="light">
+  <label>Types and ingestion</label>
+  <description>Provider, type and diagnostic category; and index, sourcetype and source to the resources observed there. Counts come from active generations only.</description>
+  <fieldset submitButton="false" autoRun="true">
+    <input type="dropdown" token="role" searchWhenChanged="true">
+      <label>Evidence role</label>
+      <choice value="*">Any</choice>
+      <choice value="emitter">emitter</choice>
+      <choice value="activity_target">activity_target</choice>
+      <choice value="directory">directory</choice>
+      <choice value="referenced">referenced</choice>
+      <choice value="candidate">candidate</choice>
+      <default>*</default>
+    </input>
+    <input type="time" token="evt" searchWhenChanged="true">
+      <label>Event time</label>
+      <default>
+        <earliest>-30d@d</earliest>
+        <latest>now</latest>
+      </default>
+    </input>
+  </fieldset>
+  <row>
+    <panel>
+      <title>Provider, type and category</title>
+      <table>
+        <search>
+          <query>| `azinv_active_observations`
+| where outcome="classified"
+| search evidence_role=$role|s$
+| addinfo
+| eval azinv_max=if(info_max_time="+Infinity", 9999999999, info_max_time)
+| where event_last &gt;= info_min_time AND event_first &lt; azinv_max
+| lookup azure_entities_lookup _key AS target_key OUTPUT type provider
+| stats sum(records) AS records dc(target_key) AS entities max(event_last) AS last_event BY provider type category evidence_role
+| eval last_event=strftime(last_event, "%Y-%m-%d %H:%M")
+| sort 0 provider type category</query>
+          <earliest>$evt.earliest$</earliest>
+          <latest>$evt.latest$</latest>
+        </search>
+        <option name="count">25</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Index, sourcetype and source (click to list the observed resources)</title>
+      <table>
+        <search>
+          <query>| `azinv_active_observations`
+| search evidence_role=$role|s$
+| addinfo
+| eval azinv_max=if(info_max_time="+Infinity", 9999999999, info_max_time)
+| where event_last &gt;= info_min_time AND event_first &lt; azinv_max
+| eval unresolved_records=if(outcome="unresolved", records, 0)
+| stats sum(records) AS records sum(envelopes) AS envelopes dc(target_key) AS entities sum(unresolved_records) AS unresolved max(ingest_last) AS last_ingest BY index sourcetype source
+| eval last_ingest=strftime(last_ingest, "%Y-%m-%d %H:%M")
+| sort 0 index sourcetype source</query>
+          <earliest>$evt.earliest$</earliest>
+          <latest>$evt.latest$</latest>
+        </search>
+        <option name="count">25</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="sel_index">$row.index$</set>
+          <set token="sel_sourcetype">$row.sourcetype$</set>
+          <set token="sel_source">$row.source$</set>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$sel_index$">
+    <panel>
+      <title>Resources observed in $sel_index$ / $sel_sourcetype$ / $sel_source$</title>
+      <table>
+        <search>
+          <query>| `azinv_active_observations`
+| where index=$sel_index|s$ AND sourcetype=$sel_sourcetype|s$ AND source=$sel_source|s$ AND outcome="classified"
+| search evidence_role=$role|s$
+| stats sum(records) AS records values(category) AS categories max(event_last) AS last_event BY target_key target_id evidence_role
+| lookup azure_entities_lookup _key AS target_key OUTPUT type
+| eval last_event=strftime(last_event, "%Y-%m-%d %H:%M")
+| table target_key target_id type evidence_role categories records last_event
+| sort 0 - records</query>
+        </search>
+        <fields>target_id, type, evidence_role, categories, records, last_event</fields>
+        <option name="count">25</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">resource_detail?form.ek=$row.target_key|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+</form>

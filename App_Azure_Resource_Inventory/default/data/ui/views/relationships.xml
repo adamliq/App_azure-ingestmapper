@@ -1,0 +1,83 @@
+<form version="1.1" theme="light">
+  <label>Relationship map</label>
+  <description>Starts at the selected entity and lists its immediate neighbours. Click a neighbour to move to it. Containment comes only from ARM paths or curated mappings; shared indexes, IP addresses and correlation IDs never create edges.</description>
+  <fieldset submitButton="false" autoRun="true">
+    <input type="text" token="id_text" searchWhenChanged="true">
+      <label>Find by full or partial ID</label>
+      <default></default>
+    </input>
+    <input type="dropdown" token="ek" searchWhenChanged="true">
+      <label>Entity</label>
+      <fieldForLabel>label</fieldForLabel>
+      <fieldForValue>_key</fieldForValue>
+      <search>
+        <query>| inputlookup azure_entities_lookup
+| eval azinv_q=lower($id_text|s$)
+| where azinv_q!="" AND like(canonical_id, "%" . azinv_q . "%")
+| head 200
+| eval label=kind . ": " . original_id
+| table _key label</query>
+      </search>
+    </input>
+    <input type="multiselect" token="predicates" searchWhenChanged="true">
+      <label>Edge types</label>
+      <choice value="contains">contains</choice>
+      <choice value="extension_of">extension_of</choice>
+      <choice value="candidate_owner">candidate_owner</choice>
+      <choice value="owned_by">owned_by (curated)</choice>
+      <choice value="home_tenant_of_signin">home_tenant_of_signin</choice>
+      <choice value="resource_tenant_of_signin">resource_tenant_of_signin</choice>
+      <default>contains,extension_of,candidate_owner,owned_by,home_tenant_of_signin,resource_tenant_of_signin</default>
+      <delimiter>,</delimiter>
+    </input>
+  </fieldset>
+  <row depends="$ek$">
+    <panel>
+      <title>Selected entity</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_entities_lookup where _key=$ek|s$
+| table kind display_name type primary_role original_id</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row depends="$ek$">
+    <panel>
+      <title>Immediate neighbours (table equivalent of the graph)</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_relationships_lookup where source_key=$ek|s$
+| eval direction="outgoing", neighbour_key=target_key, neighbour_id=target_id
+| append [| inputlookup azure_relationships_lookup where target_key=$ek|s$ | eval direction="incoming", neighbour_key=source_key, neighbour_id=source_id]
+| append [| inputlookup azure_entities_lookup where _key=$ek|s$ | where kind="subscription" | eval subscription_id=replace(canonical_id, "^/subscriptions/", "") | lookup azure_config_lookup subscription_id OUTPUT tenant_id | where isnotnull(tenant_id) | eval direction="outgoing", predicate="owned_by", neighbour_id="/tenants/" . tenant_id, evidence_class="curated", status="confirmed", confidence="high", mapping_path="tenant_map" | eval azinv_tk="tenant" | eval neighbour_key=`azinv_entity_key(boundary, azinv_tk, neighbour_id)`]
+| where like("," . $predicates|s$ . ",", "%," . predicate . ",%")
+| lookup azure_entities_lookup _key AS neighbour_key OUTPUT kind display_name type primary_role
+| eval first_seen=strftime(first_seen, "%Y-%m-%d %H:%M"), last_seen=strftime(last_seen, "%Y-%m-%d %H:%M")
+| table neighbour_key direction predicate kind display_name type evidence_class status confidence mapping_path first_seen last_seen neighbour_id
+| sort 0 predicate direction display_name</query>
+        </search>
+        <fields>direction, predicate, kind, display_name, type, evidence_class, status, confidence, mapping_path, first_seen, last_seen, neighbour_id</fields>
+        <option name="count">25</option>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="form.ek">$row.neighbour_key$</set>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row depends="$ek$">
+    <panel>
+      <title>Edge counts around this entity</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_relationships_lookup where source_key=$ek|s$
+| append [| inputlookup azure_relationships_lookup where target_key=$ek|s$]
+| stats count BY predicate evidence_class status</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</form>

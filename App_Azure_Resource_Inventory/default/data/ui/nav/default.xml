@@ -1,0 +1,16 @@
+<nav search_view="search" color="#1F4E79">
+  <view name="overview" default="true" />
+  <view name="explorer" />
+  <view name="resource_detail" />
+  <view name="relationships" />
+  <view name="types_ingestion" />
+  <collection label="Assurance">
+    <view name="coverage" />
+    <view name="lifecycle" />
+  </collection>
+  <collection label="Operations">
+    <view name="health" />
+    <view name="configuration" />
+  </collection>
+  <view name="search" />
+</nav>

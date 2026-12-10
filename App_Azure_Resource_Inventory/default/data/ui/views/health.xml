@@ -1,0 +1,134 @@
+<dashboard version="1.1" theme="light">
+  <label>Discovery health</label>
+  <description>Lanes, runs, backlog, gaps, parser errors and tenant conflicts. Retry and repair actions open a validated search for an operator to run.</description>
+  <row>
+    <panel>
+      <title>Collection lanes</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_runs_lookup where record_type="lane"
+| eval watermark_utc=strftime(watermark, "%Y-%m-%d %H:%M"), plan=if(isnull(plan_start), "-", strftime(plan_start, "%Y-%m-%d %H:%M") . " to " . strftime(plan_end, "%H:%M")), backlog_hours=case(lane="backfill" AND isnotnull(watermark) AND isnotnull(floor_time), round(max(watermark - floor_time, 0) / 3600, 1), lane="incremental" AND isnotnull(watermark), round(max(now() - watermark, 0) / 3600, 1), true(), null()), updated=strftime(updated_at, "%Y-%m-%d %H:%M:%S")
+| table lane status watermark_utc plan attempt backlog_hours runtime_seconds updated</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Recent runs</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_runs_lookup where record_type="run"
+| sort 0 - updated_at
+| head 200
+| eval interval=strftime(plan_start, "%Y-%m-%d %H:%M") . " to " . strftime(plan_end, "%H:%M"), finished=strftime(updated_at, "%Y-%m-%d %H:%M:%S"), reconciled=if(records=records_expected AND envelopes=envelopes_expected, "yes", "NO"), warnings=mvjoin(warnings, "; ")
+| table finished lane status interval batches failed_batches envelopes records classified unresolved envelope_failures reconciled runtime_seconds warnings</query>
+        </search>
+        <option name="count">15</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Failed batches (gaps)</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_runs_lookup where record_type="batch" status="failed"
+| eval unit=strftime(unit_start, "%Y-%m-%d %H:%M"), has_previous_data=if(isnotnull(active_generation) AND active_generation!="", "yes", "no")
+| table unit feed_id boundary attempts records records_expected envelopes envelopes_expected has_previous_data
+| sort 0 unit</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Operator actions</title>
+      <table>
+        <search>
+          <query>| makeresults count=3
+| streamstats count AS n
+| eval action=case(n=1, "Queue a retry of every failed batch", n=2, "Run the parser self-test", n=3, "Check for records outside the event-time window"), q=case(n=1, "| `azinv_cfg_retry_failed`", n=2, "| savedsearch \"AzInv - Self-test - Parser\" | stats count BY result", n=3, "| savedsearch \"AzInv - Health - Event window check\"")
+| table action q</query>
+        </search>
+        <fields>action</fields>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <link target="_blank">search?q=$row.q|u$</link>
+        </drilldown>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Unresolved evidence by reason</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_unresolved_lookup
+| stats sum(records) AS records dc(fingerprint) AS distinct_ids max(last_seen) AS last_seen values(family) AS families BY reason
+| eval last_seen=strftime(last_seen, "%Y-%m-%d %H:%M")
+| sort 0 - records</query>
+        </search>
+        <option name="drilldown">row</option>
+        <drilldown>
+          <set token="sel_reason">$row.reason$</set>
+        </drilldown>
+      </table>
+    </panel>
+    <panel depends="$sel_reason$">
+      <title>Unresolved detail: $sel_reason$ (redacted: field names only)</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_unresolved_lookup where reason=$sel_reason|s$
+| eval last_seen=strftime(last_seen, "%Y-%m-%d %H:%M")
+| table family category arm_path schema_fp fingerprint evidence_keys records last_seen
+| sort 0 - records</query>
+        </search>
+        <option name="count">10</option>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Tenant evidence for subscriptions (candidates are never ownership)</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_relationships_lookup where predicate="candidate_owner"
+| eval subscription_id=replace(source_id, "^/subscriptions/", ""), candidate=replace(target_id, "^/tenants/", "")
+| stats values(candidate) AS candidate_tenants dc(candidate) AS candidates min(first_seen) AS first_seen max(last_seen) AS last_seen BY subscription_id
+| lookup azure_config_lookup subscription_id OUTPUT tenant_id AS curated_tenant
+| eval status=case(isnotnull(curated_tenant), "curated mapping", candidates&gt;1, "CONFLICT - review", true(), "single candidate - unconfirmed"), first_seen=strftime(first_seen, "%Y-%m-%d %H:%M"), last_seen=strftime(last_seen, "%Y-%m-%d %H:%M")
+| table subscription_id status curated_tenant candidate_tenants first_seen last_seen
+| sort 0 status</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Data quality flags (active generations)</title>
+      <table>
+        <search>
+          <query>| `azinv_active_observations`
+| eval case_variant=if(id_spellings&gt;1, 1, 0)
+| stats sum(time_future) AS future_timestamps sum(time_fallbacks) AS event_time_fallbacks sum(sub_conflicts) AS subscription_field_conflicts sum(case_variant) AS case_variant_groups BY index sourcetype</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+    <panel>
+      <title>Generations and rebuilds</title>
+      <table>
+        <search>
+          <query>| inputlookup azure_runs_lookup where record_type="batch"
+| eval published=if(status="published", 1, 0), failed=if(status="failed", 1, 0), awaiting=if(isnotnull(shadow_generation) AND shadow_generation!="", 1, 0), rollback=if(isnotnull(previous_generation) AND previous_generation!="", 1, 0)
+| stats count AS batches sum(published) AS published sum(failed) AS failed sum(awaiting) AS awaiting_promotion sum(rollback) AS rollback_available</query>
+        </search>
+        <option name="drilldown">none</option>
+      </table>
+    </panel>
+  </row>
+</dashboard>
